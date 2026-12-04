@@ -42,10 +42,13 @@ Configuration::Configuration()
     usernameFieldText = ReadRegString(HKEY_LOCAL_MACHINE, registryPath, L"username_text", L"");
 
     // Behavior
-    bitmapPath      = ReadRegString(HKEY_LOCAL_MACHINE, registryPath, L"v1_bitmap_path", L"");
-    excludedAccount = ReadRegString(HKEY_LOCAL_MACHINE, registryPath, L"excluded_account", L"");
-    releaseLog      = ReadRegDword(HKEY_LOCAL_MACHINE, registryPath, L"release_log", 0) != 0;
-    noDefault       = ReadRegDword(HKEY_LOCAL_MACHINE, registryPath, L"no_default", 0) != 0;
+    bitmapPath          = ReadRegString(HKEY_LOCAL_MACHINE, registryPath, L"v1_bitmap_path", L"");
+    excludedAccount     = ReadRegString(HKEY_LOCAL_MACHINE, registryPath, L"excluded_account", L"");
+    releaseLog          = ReadRegDword(HKEY_LOCAL_MACHINE, registryPath, L"release_log", 0) != 0;
+    noDefault           = ReadRegDword(HKEY_LOCAL_MACHINE, registryPath, L"no_default", 0) != 0;
+    requireOnUnlock     = ReadRegDword(HKEY_LOCAL_MACHINE, registryPath, L"require_on_unlock", 1) != 0;
+    rdpOnly             = ReadRegDword(HKEY_LOCAL_MACHINE, registryPath, L"rdp_only", 0) != 0;
+    verifyPasswordFirst = ReadRegDword(HKEY_LOCAL_MACHINE, registryPath, L"verify_password_first", 1) != 0;
 
     Logger::Get().enabled = releaseLog;
 }
@@ -68,18 +71,48 @@ bool Configuration::IsAccountExcluded(const std::wstring& username, const std::w
 {
     if (excludedAccount.empty()) return false;
 
-    std::wstring toCompare = domain.empty() ? username : domain + L"\\" + username;
-    
-    std::wstring excludedUpper = excludedAccount;
-    std::wstring compareUpper = toCompare;
-    std::wstring userUpper = username;
+    auto normalize = [](std::wstring s) {
+        size_t a = s.find_first_not_of(L" \t\r\n");
+        if (a == std::wstring::npos) return std::wstring();
+        size_t b = s.find_last_not_of(L" \t\r\n");
+        s = s.substr(a, b - a + 1);
+        std::transform(s.begin(), s.end(), s.begin(),
+            [](wchar_t c) { return static_cast<wchar_t>(towupper(c)); });
+        return s;
+    };
 
-    auto toUpper = [](wchar_t c) { return static_cast<wchar_t>(towupper(c)); };
-    std::transform(excludedUpper.begin(), excludedUpper.end(), excludedUpper.begin(), toUpper);
-    std::transform(compareUpper.begin(), compareUpper.end(), compareUpper.begin(), toUpper);
-    std::transform(userUpper.begin(), userUpper.end(), userUpper.begin(), toUpper);
+    std::wstring userNorm = normalize(username);
+    std::wstring bareUser = userNorm;
+    size_t slash = bareUser.find(L'\\');
+    if (slash != std::wstring::npos)
+        bareUser = bareUser.substr(slash + 1);
 
-    return (compareUpper == excludedUpper || userUpper == excludedUpper);
+    std::wstring domNorm = normalize(domain);
+    std::wstring fullNorm = (!domNorm.empty() && slash == std::wstring::npos)
+        ? (domNorm + L"\\" + userNorm)
+        : userNorm;
+
+    // Split excludedAccount by ',' or ';' to support multiple excluded accounts
+    size_t start = 0;
+    while (start <= excludedAccount.size())
+    {
+        size_t sep = excludedAccount.find_first_of(L",;", start);
+        std::wstring token = (sep == std::wstring::npos)
+            ? excludedAccount.substr(start)
+            : excludedAccount.substr(start, sep - start);
+
+        std::wstring exNorm = normalize(token);
+        if (!exNorm.empty())
+        {
+            if (exNorm == fullNorm || exNorm == userNorm || exNorm == bareUser)
+                return true;
+        }
+
+        if (sep == std::wstring::npos) break;
+        start = sep + 1;
+    }
+
+    return false;
 }
 
 // ---------------------------------------------------------------------------

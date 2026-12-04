@@ -1,0 +1,17 @@
+﻿  Copying TOTPCredentialProvider.dll and TOTPCredentialProviderFilter.dll for embedding...
+          1 file(s) copied.
+          1 file(s) copied.
+  Setup.cpp
+C:\PROJECTS\TOTPCredentialProvider\Setup\Setup.cpp(40,9): warning C4005: 'SECURITY_WIN32': macro redefinition
+      C:\PROJECTS\TOTPCredentialProvider\Setup\Setup.cpp(40,9):
+      'SECURITY_WIN32' previously declared on the command line
+  
+  Logger.cpp
+  SecretStore.cpp
+  TOTPEngine.cpp
+  QRCode.cpp
+  Generating code
+  Previous IPDB not found, fall back to full compilation.
+  All 1382 functions were compiled because no usable IPDB/IOBJ from previous compilation was found.
+  Finished generating code
+  TOTPSetup.vcxproj -> C:\PROJECTS\TOTPCredentialProvider\x64\Release\TOTPSetup.exe

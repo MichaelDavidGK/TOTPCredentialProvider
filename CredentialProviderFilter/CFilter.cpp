@@ -52,6 +52,20 @@ CFilter::~CFilter()
 //
 // We only allow our TOTP provider; all others are hidden.
 // ---------------------------------------------------------------------------
+static DWORD ReadProviderDword(const wchar_t* name, DWORD defVal)
+{
+    HKEY hKey = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE,
+        L"SOFTWARE\\Classes\\CLSID\\{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}",
+        0, KEY_READ, &hKey) != ERROR_SUCCESS)
+        return defVal;
+    DWORD val = defVal, size = sizeof(DWORD), type = 0;
+    LONG res = RegQueryValueExW(hKey, name, nullptr, &type,
+        reinterpret_cast<LPBYTE>(&val), &size);
+    RegCloseKey(hKey);
+    return (res == ERROR_SUCCESS && type == REG_DWORD) ? val : defVal;
+}
+
 HRESULT CFilter::Filter(
     CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus,
     DWORD dwFlags,
@@ -61,10 +75,23 @@ HRESULT CFilter::Filter(
 {
     UNREFERENCED_PARAMETER(dwFlags);
 
+    // Explicit Safe Mode bypass: leave standard Windows providers active
+    if (GetSystemMetrics(SM_CLEANBOOT) > 0)
+        return S_OK;
+
+    bool requireOnUnlock = ReadProviderDword(L"require_on_unlock", 1) != 0;
+    bool rdpOnly = ReadProviderDword(L"rdp_only", 0) != 0;
+
+    if (rdpOnly && GetSystemMetrics(SM_REMOTESESSION) == 0)
+        return S_OK;
+
     switch (cpus)
     {
-    case CPUS_LOGON:
     case CPUS_UNLOCK_WORKSTATION:
+        if (!requireOnUnlock)
+            return S_OK;
+        // Fall through to filter
+    case CPUS_LOGON:
         // Filter out all providers except ours
         for (DWORD i = 0; i < cProviders; i++)
         {

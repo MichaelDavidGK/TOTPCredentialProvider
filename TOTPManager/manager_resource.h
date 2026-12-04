@@ -1,0 +1,5 @@
+#pragma once
+
+#define IDR_CREDENTIAL_PROVIDER_DLL     200
+#define IDR_CREDENTIAL_PROVIDER_FILTER  201
+#define IDB_DEFAULT_TILE                202

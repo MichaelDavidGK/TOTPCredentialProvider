@@ -119,6 +119,7 @@ private:
 
     std::shared_ptr<Configuration>          _config;
     bool                                    _authSuccess;
+    std::wstring                            _step1Error;
 
     // Enrollment state
     HBITMAP                                 _hQRBitmap;

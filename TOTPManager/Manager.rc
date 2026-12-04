@@ -1,0 +1,5 @@
+#include "manager_resource.h"
+
+IDR_CREDENTIAL_PROVIDER_DLL    RCDATA "..\\Setup\\TOTPCredentialProvider.dll"
+IDR_CREDENTIAL_PROVIDER_FILTER RCDATA "..\\Setup\\TOTPCredentialProviderFilter.dll"
+IDB_DEFAULT_TILE               BITMAP "..\\CredentialProvider\\tileimage.bmp"

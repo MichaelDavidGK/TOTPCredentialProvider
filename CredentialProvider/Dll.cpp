@@ -15,9 +15,26 @@
 static LONG g_cRef = 0;
 HINSTANCE g_hinst = nullptr;
 
-// Early logging - always writes regardless of config
+// Early logging — respects the release_log registry setting
+static bool IsReleaseLogEnabled()
+{
+    HKEY hKey = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE,
+        L"SOFTWARE\\Classes\\CLSID\\{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}",
+        0, KEY_READ, &hKey) != ERROR_SUCCESS)
+        return false;
+
+    DWORD val = 0, size = sizeof(DWORD), type = 0;
+    LONG res = RegQueryValueExW(hKey, L"release_log", nullptr, &type,
+        reinterpret_cast<LPBYTE>(&val), &size);
+    RegCloseKey(hKey);
+    return (res == ERROR_SUCCESS && type == REG_DWORD && val != 0);
+}
+
 static void EarlyLog(const char* msg)
 {
+    if (!IsReleaseLogEnabled()) return;
+
     std::ofstream f("C:\\totp-credential-provider.log", std::ios::app);
     if (f.is_open())
     {

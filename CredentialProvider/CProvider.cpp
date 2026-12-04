@@ -30,14 +30,8 @@ CProvider::CProvider() :
 {
     DllAddRef();
 
-    // Force logging on for diagnostics
-    Logger::Get().enabled = true;
-    DebugPrint("CProvider::CProvider() - Provider created");
-
     _config = std::make_shared<Configuration>();
-    Logger::Get().enabled = true; // Keep forced on (override config)
-
-    DebugPrint("CProvider::CProvider() - Configuration loaded");
+    DebugPrint("CProvider::CProvider() - Provider created & configuration loaded");
 }
 
 CProvider::~CProvider()
@@ -85,11 +79,21 @@ HRESULT CProvider::SetUsageScenario(
     _config->provider.credPackFlags = dwFlags;
     _config->provider.cpu = cpus;
 
+    // Explicit Safe Mode bypass
+    if (GetSystemMetrics(SM_CLEANBOOT) > 0)
+        return E_NOTIMPL;
+
+    // Optional RDP-only mode
+    if (_config->rdpOnly && GetSystemMetrics(SM_REMOTESESSION) == 0)
+        return E_NOTIMPL;
+
     switch (cpus)
     {
     case CPUS_LOGON:
-    case CPUS_UNLOCK_WORKSTATION:
         hr = S_OK;
+        break;
+    case CPUS_UNLOCK_WORKSTATION:
+        hr = _config->requireOnUnlock ? S_OK : E_NOTIMPL;
         break;
     case CPUS_CREDUI:
     case CPUS_CHANGE_PASSWORD:
@@ -211,14 +215,13 @@ HRESULT CProvider::GetFieldDescriptorAt(
             break;
         }
 
+        CREDENTIAL_PROVIDER_FIELD_DESCRIPTOR desc = s_rgCredProvFieldDescriptors[dwIndex];
         if (!label.empty())
         {
-            s_rgCredProvFieldDescriptors[dwIndex].pszLabel =
-                const_cast<LPWSTR>(label.c_str());
+            desc.pszLabel = const_cast<LPWSTR>(label.c_str());
         }
 
-        hr = FieldDescriptorCoAllocCopy(
-            s_rgCredProvFieldDescriptors[dwIndex], ppcpfd);
+        hr = FieldDescriptorCoAllocCopy(desc, ppcpfd);
     }
     else
     {
@@ -313,7 +316,25 @@ HRESULT CProvider::GetCredentialAt(
                     join_status == NetSetupUnknownStatus ||
                     join_status == NetSetupWorkgroupName)
                 {
-                    serializedDomain = nullptr;
+                    if (serializedDomain)
+                    {
+                        NetApiBufferFree(serializedDomain);
+                        serializedDomain = nullptr;
+                    }
+
+                    // Fall back to local computer name for non-domain / workgroup machines
+                    wchar_t compName[MAX_COMPUTERNAME_LENGTH + 1] = { 0 };
+                    DWORD compLen = ARRAYSIZE(compName);
+                    if (GetComputerNameW(compName, &compLen) && compLen > 0)
+                    {
+                        serializedDomain = (PWSTR)LocalAlloc(LMEM_ZEROINIT,
+                            (compLen + 1) * sizeof(wchar_t));
+                        if (serializedDomain)
+                        {
+                            CopyMemory(serializedDomain, compName,
+                                (compLen + 1) * sizeof(wchar_t));
+                        }
+                    }
                 }
             }
         }

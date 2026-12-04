@@ -28,6 +28,8 @@
  */
 
 #include <windows.h>
+#include <commdlg.h>
+#include <gdiplus.h>
 #include <shlwapi.h>
 #include <shlobj.h>
 #include <strsafe.h>
@@ -37,7 +39,13 @@
 #include <io.h>
 #include <io.h>
 #include <fcntl.h>
+<<<<<<< HEAD
+#ifndef SECURITY_WIN32
 #define SECURITY_WIN32
+#endif
+=======
+#define SECURITY_WIN32
+>>>>>>> 29f374cf8f9aeb408fcb963f86d09075ff379ca1
 #include <lm.h>
 #include <sddl.h>
 #include "setup_resource.h"
@@ -49,6 +57,41 @@
 #pragma comment(lib, "shlwapi.lib")
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "comdlg32.lib")
+#pragma comment(lib, "gdiplus.lib")
+#pragma comment(lib, "ole32.lib")
+
+std::vector<std::wstring> GetLocalUsers()
+{
+    DWORD dwLevel = 1;
+    DWORD dwPrefMaxLen = MAX_PREFERRED_LENGTH;
+    DWORD dwEntriesRead = 0;
+    DWORD dwTotalEntries = 0;
+    DWORD dwResumeHandle = 0;
+    NET_API_STATUS nStatus;
+    USER_INFO_1* pBuf = nullptr;
+    std::vector<std::wstring> localUsers;
+
+    do {
+        nStatus = NetUserEnum(nullptr, dwLevel, FILTER_NORMAL_ACCOUNT,
+            (LPBYTE*)&pBuf, dwPrefMaxLen, &dwEntriesRead,
+            &dwTotalEntries, &dwResumeHandle);
+        
+        if ((nStatus == NERR_Success) || (nStatus == ERROR_MORE_DATA)) {
+            if (pBuf != nullptr) {
+                for (DWORD i = 0; i < dwEntriesRead; i++) {
+                    localUsers.push_back(pBuf[i].usri1_name);
+                }
+            }
+        }
+        if (pBuf != nullptr) {
+            NetApiBufferFree(pBuf);
+            pBuf = nullptr;
+        }
+    } while (nStatus == ERROR_MORE_DATA);
+
+    return localUsers;
+}
 
 std::vector<std::wstring> GetLocalUsers()
 {
@@ -102,6 +145,10 @@ static const wchar_t* FILTER_NAME       = L"TOTP Credential Provider Filter";
 static const wchar_t* REG_FILTER_PATH   = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Authentication\\Credential Provider Filters\\{B1C2D3E4-F5A6-4B7C-8D9E-0F1A2B3C4D5E}";
 static const wchar_t* REG_FILTER_CLSID  = L"SOFTWARE\\Classes\\CLSID\\{B1C2D3E4-F5A6-4B7C-8D9E-0F1A2B3C4D5E}";
 static const wchar_t* REG_FILTER_INPROC = L"SOFTWARE\\Classes\\CLSID\\{B1C2D3E4-F5A6-4B7C-8D9E-0F1A2B3C4D5E}\\InprocServer32";
+
+// Persistent location for custom login tile picture (readable by LogonUI / SYSTEM)
+static const wchar_t* CUSTOM_BITMAP_DIR  = L"C:\\ProgramData\\TOTPCredentialProvider";
+static const wchar_t* CUSTOM_BITMAP_PATH = L"C:\\ProgramData\\TOTPCredentialProvider\\tileimage.bmp";
 
 // ---------------------------------------------------------------------------
 // Console helpers
@@ -430,6 +477,166 @@ bool DeleteRegTree(HKEY hRoot, const std::wstring& path)
 }
 
 // ---------------------------------------------------------------------------
+// Custom Tile Picture Helpers (File picker + GDI+ conversion to 128x128 BMP)
+// ---------------------------------------------------------------------------
+std::wstring PickPictureFileDialog()
+{
+    HRESULT hrCom = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+
+    wchar_t fileBuf[MAX_PATH] = { 0 };
+    OPENFILENAMEW ofn = { 0 };
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = GetConsoleWindow();
+    ofn.lpstrFilter =
+        L"Image Files (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff)\0"
+        L"*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff\0"
+        L"All Files (*.*)\0*.*\0";
+    ofn.lpstrFile = fileBuf;
+    ofn.nMaxFile = ARRAYSIZE(fileBuf);
+    ofn.lpstrTitle = L"Select Login Tile Picture";
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+
+    std::wstring result;
+    if (GetOpenFileNameW(&ofn))
+    {
+        result = fileBuf;
+    }
+
+    if (SUCCEEDED(hrCom))
+        CoUninitialize();
+
+    return result;
+}
+
+bool ConvertAndSaveTileBitmap(const std::wstring& srcPath, const std::wstring& dstPath)
+{
+    if (srcPath.empty() || !PathFileExistsW(srcPath.c_str()))
+    {
+        Console::PrintError(L"Picture file not found: " + srcPath);
+        return false;
+    }
+
+    Gdiplus::GdiplusStartupInput gdipInput;
+    ULONG_PTR gdipToken = 0;
+    if (Gdiplus::GdiplusStartup(&gdipToken, &gdipInput, nullptr) != Gdiplus::Ok)
+    {
+        Console::PrintError(L"Failed to initialize GDI+ for image conversion.");
+        return false;
+    }
+
+    bool ok = false;
+    {
+        const int TILE_SIZE = 128;
+        Gdiplus::Bitmap src(srcPath.c_str());
+        if (src.GetLastStatus() != Gdiplus::Ok || src.GetWidth() == 0 || src.GetHeight() == 0)
+        {
+            Console::PrintError(L"Could not decode image file: " + srcPath);
+        }
+        else
+        {
+            // Center-crop to square so non-square photos are not stretched
+            UINT srcW = src.GetWidth();
+            UINT srcH = src.GetHeight();
+            UINT side = (srcW < srcH) ? srcW : srcH;
+            INT cropX = static_cast<INT>((srcW - side) / 2);
+            INT cropY = static_cast<INT>((srcH - side) / 2);
+
+            Gdiplus::Bitmap dst(TILE_SIZE, TILE_SIZE, PixelFormat32bppARGB);
+            if (dst.GetLastStatus() == Gdiplus::Ok)
+            {
+                Gdiplus::Graphics g(&dst);
+                g.Clear(Gdiplus::Color(255, 32, 32, 32));
+                g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+                g.SetSmoothingMode(Gdiplus::SmoothingModeHighQuality);
+                g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
+
+                Gdiplus::ImageAttributes ia;
+                ia.SetWrapMode(Gdiplus::WrapModeTileFlipXY);
+
+                g.DrawImage(
+                    &src,
+                    Gdiplus::Rect(0, 0, TILE_SIZE, TILE_SIZE),
+                    cropX, cropY,
+                    static_cast<INT>(side), static_cast<INT>(side),
+                    Gdiplus::UnitPixel,
+                    &ia);
+
+                Gdiplus::Rect lockRect(0, 0, TILE_SIZE, TILE_SIZE);
+                Gdiplus::BitmapData bmpData = {};
+                if (dst.LockBits(&lockRect, Gdiplus::ImageLockModeRead, PixelFormat32bppARGB, &bmpData) == Gdiplus::Ok)
+                {
+                    CreateDirectoryW(CUSTOM_BITMAP_DIR, nullptr);
+
+                    const DWORD pixelBytes = TILE_SIZE * TILE_SIZE * 4;
+                    std::vector<BYTE> outPixels(pixelBytes);
+
+                    // Write bottom-up 32-bit BI_RGB BMP (matching tileimage.bmp)
+                    const BYTE* srcBase = static_cast<const BYTE*>(bmpData.Scan0);
+                    for (int y = 0; y < TILE_SIZE; ++y)
+                    {
+                        const BYTE* srcRow = srcBase + (TILE_SIZE - 1 - y) * bmpData.Stride;
+                        BYTE* dstRow = outPixels.data() + y * (TILE_SIZE * 4);
+                        for (int x = 0; x < TILE_SIZE; ++x)
+                        {
+                            dstRow[x * 4 + 0] = srcRow[x * 4 + 0]; // B
+                            dstRow[x * 4 + 1] = srcRow[x * 4 + 1]; // G
+                            dstRow[x * 4 + 2] = srcRow[x * 4 + 2]; // R
+                            dstRow[x * 4 + 3] = 0xFF;              // Opaque A
+                        }
+                    }
+
+                    dst.UnlockBits(&bmpData);
+
+                    BITMAPFILEHEADER bfh = { 0 };
+                    bfh.bfType = 0x4D42; // 'BM'
+                    bfh.bfOffBits = sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER);
+                    bfh.bfSize = bfh.bfOffBits + pixelBytes;
+
+                    BITMAPINFOHEADER bih = { 0 };
+                    bih.biSize = sizeof(BITMAPINFOHEADER);
+                    bih.biWidth = TILE_SIZE;
+                    bih.biHeight = TILE_SIZE; // bottom-up
+                    bih.biPlanes = 1;
+                    bih.biBitCount = 32;
+                    bih.biCompression = BI_RGB;
+                    bih.biSizeImage = pixelBytes;
+
+                    HANDLE hFile = CreateFileW(
+                        dstPath.c_str(),
+                        GENERIC_WRITE,
+                        0,
+                        nullptr,
+                        CREATE_ALWAYS,
+                        FILE_ATTRIBUTE_NORMAL,
+                        nullptr);
+
+                    if (hFile != INVALID_HANDLE_VALUE)
+                    {
+                        DWORD written1 = 0, written2 = 0, written3 = 0;
+                        BOOL w1 = WriteFile(hFile, &bfh, sizeof(bfh), &written1, nullptr);
+                        BOOL w2 = WriteFile(hFile, &bih, sizeof(bih), &written2, nullptr);
+                        BOOL w3 = WriteFile(hFile, outPixels.data(), pixelBytes, &written3, nullptr);
+                        CloseHandle(hFile);
+
+                        ok = (w1 && w2 && w3 &&
+                              written1 == sizeof(bfh) &&
+                              written2 == sizeof(bih) &&
+                              written3 == pixelBytes);
+                    }
+                    else
+                    {
+                        Console::PrintError(L"Failed to write tile bitmap to: " + dstPath);
+                    }
+                }
+            }
+        }
+    }
+
+    Gdiplus::GdiplusShutdown(gdipToken);
+    return ok;
+}
+
+// ---------------------------------------------------------------------------
 // Install configuration
 // ---------------------------------------------------------------------------
 struct InstallConfig
@@ -437,6 +644,7 @@ struct InstallConfig
     std::wstring issuerName = L"Windows";
     std::wstring loginText = L"TOTP Login";
     std::wstring excludedAccount = L"";
+    std::wstring bitmapPath = L"";
     int totpDigits = 6;
     int totpPeriod = 30;
     int totpWindow = 1;
@@ -542,9 +750,31 @@ bool DoInstall(const InstallConfig& cfg)
         if (!cfg.excludedAccount.empty())
             SetRegString(HKEY_LOCAL_MACHINE, REG_CLSID_PATH, L"excluded_account", cfg.excludedAccount);
 
+        // Configure custom tile picture if selected
+        std::wstring installedBitmap;
+        if (!cfg.bitmapPath.empty())
+        {
+            if (ConvertAndSaveTileBitmap(cfg.bitmapPath, CUSTOM_BITMAP_PATH))
+            {
+                installedBitmap = CUSTOM_BITMAP_PATH;
+                SetRegString(HKEY_LOCAL_MACHINE, REG_CLSID_PATH, L"v1_bitmap_path", installedBitmap);
+                Console::PrintOK(L"Custom tile picture saved to " + installedBitmap);
+            }
+            else
+            {
+                Console::PrintWarning(L"Failed to process custom picture — using default tile picture.");
+                SetRegString(HKEY_LOCAL_MACHINE, REG_CLSID_PATH, L"v1_bitmap_path", L"");
+            }
+        }
+        else
+        {
+            SetRegString(HKEY_LOCAL_MACHINE, REG_CLSID_PATH, L"v1_bitmap_path", L"");
+        }
+
         Console::PrintOK(L"Configuration written");
         Console::PrintInfo(L"  Issuer: " + cfg.issuerName);
         Console::PrintInfo(L"  Login text: " + cfg.loginText);
+        Console::PrintInfo(L"  Tile picture: " + (installedBitmap.empty() ? std::wstring(L"Default") : installedBitmap));
         Console::PrintInfo(L"  TOTP digits: " + std::to_wstring(cfg.totpDigits));
         Console::PrintInfo(L"  TOTP period: " + std::to_wstring(cfg.totpPeriod) + L"s");
         if (!cfg.excludedAccount.empty())
@@ -676,7 +906,21 @@ bool DoUninstall(bool removeSecrets, bool silent)
         Console::PrintInfo(L"User TOTP secrets preserved (users will need to re-enroll if reinstalled).");
     }
 
-    // Step 5: Clean up log file
+    // Step 5: Clean up custom tile picture and log file
+    if (PathFileExistsW(CUSTOM_BITMAP_PATH))
+    {
+        Console::PrintStep(L"Removing custom tile picture...");
+        if (DeleteFileW(CUSTOM_BITMAP_PATH))
+        {
+            RemoveDirectoryW(CUSTOM_BITMAP_DIR);
+            Console::PrintOK(L"Custom tile picture deleted");
+        }
+        else
+        {
+            Console::PrintWarning(L"Could not delete custom tile picture");
+        }
+    }
+
     std::wstring logPath = L"C:\\totp-credential-provider.log";
     if (PathFileExistsW(logPath.c_str()))
     {
@@ -743,6 +987,28 @@ void RunInstallWizard()
     // Login text
     cfg.loginText = Console::Prompt(L"Login tile text", L"TOTP Login");
 
+    // Custom tile picture
+    {
+        int picChoice = Console::PromptChoice(
+            L"Login tile picture:",
+            { L"Use default picture", L"Select a custom picture (PNG, JPG, BMP, GIF...)" },
+            0);
+        if (picChoice == 1)
+        {
+            Console::PrintStep(L"Opening file selector...");
+            std::wstring picked = PickPictureFileDialog();
+            if (!picked.empty())
+            {
+                cfg.bitmapPath = picked;
+                Console::PrintOK(L"Selected picture: " + cfg.bitmapPath);
+            }
+            else
+            {
+                Console::PrintWarning(L"No file selected — keeping default picture.");
+            }
+        }
+    }
+
     // Excluded account
     Console::PrintInfo(L"");
     Console::PrintInfo(L"You can exclude one account from TOTP (e.g., a recovery admin account).");
@@ -769,6 +1035,7 @@ void RunInstallWizard()
     std::wcout << L"  -----------------------------------------\n";
     Console::PrintInfo(L"  Issuer:          " + cfg.issuerName);
     Console::PrintInfo(L"  Login text:      " + cfg.loginText);
+    Console::PrintInfo(L"  Tile picture:    " + (cfg.bitmapPath.empty() ? std::wstring(L"Default") : cfg.bitmapPath));
     Console::PrintInfo(L"  OTP digits:      " + std::to_wstring(cfg.totpDigits));
     Console::PrintInfo(L"  OTP period:      " + std::to_wstring(cfg.totpPeriod) + L"s");
     if (!cfg.excludedAccount.empty())
@@ -905,6 +1172,62 @@ void RunInstallWizard()
             Console::PrintError(L"Failed to generate QR Code bitmap.");
         }
     }
+<<<<<<< HEAD
+}
+
+void RunChangePictureWizard()
+{
+    Console::SetColor(Console::BRIGHT_WHITE);
+    std::wcout << L"  CHANGE LOGIN TILE PICTURE\n";
+    Console::SetColor(Console::WHITE);
+    std::wcout << L"  -----------------------------------------\n";
+
+    int choice = Console::PromptChoice(
+        L"Select an option:",
+        { L"Select a custom picture (PNG, JPG, BMP, GIF...)", L"Reset to default picture", L"Cancel" },
+        0);
+
+    std::wcout << L"\n";
+    if (choice == 0)
+    {
+        Console::PrintStep(L"Opening file selector...");
+        std::wstring picked = PickPictureFileDialog();
+        if (picked.empty())
+        {
+            Console::PrintWarning(L"Cancelled — picture unchanged.");
+            return;
+        }
+
+        Console::PrintStep(L"Converting image to 128x128 tile bitmap...");
+        if (ConvertAndSaveTileBitmap(picked, CUSTOM_BITMAP_PATH))
+        {
+            if (SetRegString(HKEY_LOCAL_MACHINE, REG_CLSID_PATH, L"v1_bitmap_path", CUSTOM_BITMAP_PATH))
+            {
+                Console::PrintOK(L"Custom tile picture updated: " + std::wstring(CUSTOM_BITMAP_PATH));
+                Console::PrintInfo(L"Lock your screen or sign out to see the new picture.");
+            }
+            else
+            {
+                Console::PrintError(L"Failed to update registry value v1_bitmap_path.");
+            }
+        }
+        else
+        {
+            Console::PrintError(L"Failed to convert the selected picture.");
+        }
+    }
+    else if (choice == 1)
+    {
+        SetRegString(HKEY_LOCAL_MACHINE, REG_CLSID_PATH, L"v1_bitmap_path", L"");
+        if (PathFileExistsW(CUSTOM_BITMAP_PATH))
+        {
+            DeleteFileW(CUSTOM_BITMAP_PATH);
+            RemoveDirectoryW(CUSTOM_BITMAP_DIR);
+        }
+        Console::PrintOK(L"Reset to default login tile picture.");
+    }
+=======
+>>>>>>> 29f374cf8f9aeb408fcb963f86d09075ff379ca1
 }
 
 void RunUninstallWizard()
@@ -980,6 +1303,10 @@ CmdArgs ParseArgs(int argc, wchar_t* argv[])
             args.config.loginText = argv[++i];
         else if ((arg == L"/excluded" || arg == L"-excluded") && i + 1 < argc)
             args.config.excludedAccount = argv[++i];
+        else if ((arg == L"/picture" || arg == L"-picture" ||
+                  arg == L"/image"   || arg == L"-image"   ||
+                  arg == L"/bitmap"  || arg == L"-bitmap") && i + 1 < argc)
+            args.config.bitmapPath = argv[++i];
         else if ((arg == L"/digits" || arg == L"-digits") && i + 1 < argc)
             args.config.totpDigits = _wtoi(argv[++i]);
         else if (arg == L"/log" || arg == L"-log")
@@ -1001,6 +1328,7 @@ void PrintHelp()
     std::wcout << L"    /issuer \"Name\"          Issuer name for authenticator app\n";
     std::wcout << L"    /logintext \"Text\"       Login tile text\n";
     std::wcout << L"    /excluded \"DOMAIN\\User\" Account to skip 2FA\n";
+    std::wcout << L"    /picture \"Path\"         Custom tile picture (PNG, JPG, BMP, GIF)\n";
     std::wcout << L"    /digits 6|8            OTP code length (default: 6)\n";
     std::wcout << L"    /log                   Enable debug logging\n";
     std::wcout << L"    /silent                No interactive prompts\n";
@@ -1083,13 +1411,14 @@ int wmain(int argc, wchar_t* argv[])
         Console::PrintOK(L"TOTP Credential Provider is currently installed.");
         int choice = Console::PromptChoice(
             L"What would you like to do?",
-            { L"Reinstall / Update", L"Uninstall", L"Exit" }, 0);
+            { L"Reinstall / Update", L"Change login tile picture", L"Uninstall", L"Exit" }, 0);
 
         std::wcout << L"\n";
         switch (choice)
         {
         case 0: RunInstallWizard(); break;
-        case 1: RunUninstallWizard(); break;
+        case 1: RunChangePictureWizard(); break;
+        case 2: RunUninstallWizard(); break;
         default: return 0;
         }
     }

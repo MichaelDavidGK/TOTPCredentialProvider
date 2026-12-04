@@ -39,6 +39,9 @@ public:
     std::wstring excludedAccount = L"";
     bool   releaseLog           = false;
     bool   noDefault            = false;
+    bool   requireOnUnlock      = true;
+    bool   rdpOnly              = false;
+    bool   verifyPasswordFirst  = true;
 
     bool IsAccountExcluded(const std::wstring& username, const std::wstring& domain) const;
 
