@@ -315,7 +315,6 @@ HRESULT CCredential::GetBitmapValue(
             if (attrib != INVALID_FILE_ATTRIBUTES)
             {
                 hbmp = (HBITMAP)LoadImageW(nullptr, _config->bitmapPath.c_str(),
-<<<<<<< HEAD
                     IMAGE_BITMAP, 0, 0, LR_LOADFROMFILE | LR_CREATEDIBSECTION);
                 if (hbmp)
                     DebugPrint(L"Loaded custom tile bitmap: " + _config->bitmapPath);
@@ -326,22 +325,6 @@ HRESULT CCredential::GetBitmapValue(
             {
                 DebugPrint(L"Custom tile bitmap not found (falling back to default): " + _config->bitmapPath);
             }
-=======
-                    IMAGE_BITMAP, 0, 0, LR_LOADFROMFILE);
-            }
-        }
-        if (!hbmp)
-            hbmp = LoadBitmap(HINST_THISDLL, MAKEINTRESOURCE(IDB_TILE_IMAGE));
-
-        if (hbmp)
-        {
-            *phbmp = hbmp;
-            hr = S_OK;
-        }
-        else
-        {
-            hr = HRESULT_FROM_WIN32(GetLastError());
->>>>>>> 29f374cf8f9aeb408fcb963f86d09075ff379ca1
         }
         if (!hbmp)
             hbmp = LoadBitmap(HINST_THISDLL, MAKEINTRESOURCE(IDB_TILE_IMAGE));
@@ -540,16 +523,6 @@ HRESULT CCredential::Connect(__in IQueryContinueWithStatus* pqcws)
         }
 
         vector<uint8_t> secret = SecretStore::GetSecret(userSID);
-<<<<<<< HEAD
-=======
-
-        if (secret.empty())
-        {
-            DebugPrint("No TOTP secret available for validation");
-            _authSuccess = false;
-            return S_OK;
-        }
->>>>>>> 29f374cf8f9aeb408fcb963f86d09075ff379ca1
 
         // Convert OTP to UTF-8
         string otpStr = TOTPEngine::WideToUTF8(TrimWhitespace(otp));
@@ -571,17 +544,12 @@ HRESULT CCredential::Connect(__in IQueryContinueWithStatus* pqcws)
         {
             DebugPrint("TOTP validation successful!");
             _authSuccess = true;
-<<<<<<< HEAD
         }
         else if (SecretStore::ValidateAndConsumeBackupCode(userSID, otpStr))
         {
             // 2. Fallback: optional single-use backup code
             DebugPrint("Backup code validation successful (single-use code consumed)!");
             _authSuccess = true;
-=======
-
-
->>>>>>> 29f374cf8f9aeb408fcb963f86d09075ff379ca1
         }
         else
         {
@@ -599,7 +567,6 @@ HRESULT CCredential::Connect(__in IQueryContinueWithStatus* pqcws)
 
     if (!userSID.empty() && (SecretStore::IsEnrolled(userSID) || SecretStore::GetBackupCodeCount(userSID) > 0))
     {
-<<<<<<< HEAD
         if (_config->verifyPasswordFirst)
         {
             wstring resolvedDomain, resolvedUser;
@@ -669,28 +636,13 @@ HRESULT CCredential::Connect(__in IQueryContinueWithStatus* pqcws)
             DebugPrint("User is enrolled — switching to OTP step");
             _config->isSecondStep = true;
         }
-=======
-        // User is enrolled — move to OTP step
-        DebugPrint("User is enrolled — switching to OTP step");
-        _config->isSecondStep = true;
-
->>>>>>> 29f374cf8f9aeb408fcb963f86d09075ff379ca1
     }
     else
     {
         // User NOT enrolled — Block login!
         DebugPrint("User not enrolled — blocking login");
         _authSuccess = false;
-<<<<<<< HEAD
         _step1Error = L"TOTP is required but not configured for this account. Run TOTPManager.exe as administrator to enroll.";
-=======
-        
-        // Show error message
-        if (_config->provider.status_icon)
-            *_config->provider.status_icon = CPSI_ERROR;
-        if (_config->provider.status_text)
-            SHStrDupW(L"TOTP is required but not configured for this account. Please run TOTPSetup.exe as administrator to enroll.", _config->provider.status_text);
->>>>>>> 29f374cf8f9aeb408fcb963f86d09075ff379ca1
     }
 
     // Delay briefly to prevent LogonUI freezing
@@ -948,10 +900,6 @@ HRESULT CCredential::ReportResult(
         DebugPrint(oss.str());
 
         _config->isSecondStep = false;
-<<<<<<< HEAD
-=======
-
->>>>>>> 29f374cf8f9aeb408fcb963f86d09075ff379ca1
         _authSuccess = false;
 
         // Clear cached OTP and password so retries start cleanly

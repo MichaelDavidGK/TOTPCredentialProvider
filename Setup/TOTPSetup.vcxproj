@@ -94,11 +94,7 @@
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-<<<<<<< HEAD
       <AdditionalDependencies>shlwapi.lib;advapi32.lib;shell32.lib;Crypt32.lib;bcrypt.lib;Netapi32.lib;comdlg32.lib;gdiplus.lib;ole32.lib;%(AdditionalDependencies)</AdditionalDependencies>
-=======
-      <AdditionalDependencies>shlwapi.lib;advapi32.lib;shell32.lib;Crypt32.lib;Netapi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
->>>>>>> 29f374cf8f9aeb408fcb963f86d09075ff379ca1
       <UACExecutionLevel>RequireAdministrator</UACExecutionLevel>
     </Link>
   </ItemDefinitionGroup>
@@ -113,11 +109,7 @@
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-<<<<<<< HEAD
       <AdditionalDependencies>shlwapi.lib;advapi32.lib;shell32.lib;Crypt32.lib;bcrypt.lib;Netapi32.lib;comdlg32.lib;gdiplus.lib;ole32.lib;%(AdditionalDependencies)</AdditionalDependencies>
-=======
-      <AdditionalDependencies>shlwapi.lib;advapi32.lib;shell32.lib;Crypt32.lib;Netapi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
->>>>>>> 29f374cf8f9aeb408fcb963f86d09075ff379ca1
       <UACExecutionLevel>RequireAdministrator</UACExecutionLevel>
     </Link>
   </ItemDefinitionGroup>
@@ -136,11 +128,7 @@
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-<<<<<<< HEAD
       <AdditionalDependencies>shlwapi.lib;advapi32.lib;shell32.lib;Crypt32.lib;bcrypt.lib;Netapi32.lib;comdlg32.lib;gdiplus.lib;ole32.lib;%(AdditionalDependencies)</AdditionalDependencies>
-=======
-      <AdditionalDependencies>shlwapi.lib;advapi32.lib;shell32.lib;Crypt32.lib;Netapi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
->>>>>>> 29f374cf8f9aeb408fcb963f86d09075ff379ca1
       <UACExecutionLevel>RequireAdministrator</UACExecutionLevel>
     </Link>
   </ItemDefinitionGroup>
@@ -159,11 +147,7 @@
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-<<<<<<< HEAD
       <AdditionalDependencies>shlwapi.lib;advapi32.lib;shell32.lib;Crypt32.lib;bcrypt.lib;Netapi32.lib;comdlg32.lib;gdiplus.lib;ole32.lib;%(AdditionalDependencies)</AdditionalDependencies>
-=======
-      <AdditionalDependencies>shlwapi.lib;advapi32.lib;shell32.lib;Crypt32.lib;Netapi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
->>>>>>> 29f374cf8f9aeb408fcb963f86d09075ff379ca1
       <UACExecutionLevel>RequireAdministrator</UACExecutionLevel>
     </Link>
   </ItemDefinitionGroup>

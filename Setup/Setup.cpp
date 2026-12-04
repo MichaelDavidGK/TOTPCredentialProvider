@@ -37,15 +37,10 @@
 #include <vector>
 #include <iostream>
 #include <io.h>
-#include <io.h>
 #include <fcntl.h>
-<<<<<<< HEAD
 #ifndef SECURITY_WIN32
 #define SECURITY_WIN32
 #endif
-=======
-#define SECURITY_WIN32
->>>>>>> 29f374cf8f9aeb408fcb963f86d09075ff379ca1
 #include <lm.h>
 #include <sddl.h>
 #include "setup_resource.h"
@@ -60,38 +55,6 @@
 #pragma comment(lib, "comdlg32.lib")
 #pragma comment(lib, "gdiplus.lib")
 #pragma comment(lib, "ole32.lib")
-
-std::vector<std::wstring> GetLocalUsers()
-{
-    DWORD dwLevel = 1;
-    DWORD dwPrefMaxLen = MAX_PREFERRED_LENGTH;
-    DWORD dwEntriesRead = 0;
-    DWORD dwTotalEntries = 0;
-    DWORD dwResumeHandle = 0;
-    NET_API_STATUS nStatus;
-    USER_INFO_1* pBuf = nullptr;
-    std::vector<std::wstring> localUsers;
-
-    do {
-        nStatus = NetUserEnum(nullptr, dwLevel, FILTER_NORMAL_ACCOUNT,
-            (LPBYTE*)&pBuf, dwPrefMaxLen, &dwEntriesRead,
-            &dwTotalEntries, &dwResumeHandle);
-        
-        if ((nStatus == NERR_Success) || (nStatus == ERROR_MORE_DATA)) {
-            if (pBuf != nullptr) {
-                for (DWORD i = 0; i < dwEntriesRead; i++) {
-                    localUsers.push_back(pBuf[i].usri1_name);
-                }
-            }
-        }
-        if (pBuf != nullptr) {
-            NetApiBufferFree(pBuf);
-            pBuf = nullptr;
-        }
-    } while (nStatus == ERROR_MORE_DATA);
-
-    return localUsers;
-}
 
 std::vector<std::wstring> GetLocalUsers()
 {
@@ -1172,7 +1135,6 @@ void RunInstallWizard()
             Console::PrintError(L"Failed to generate QR Code bitmap.");
         }
     }
-<<<<<<< HEAD
 }
 
 void RunChangePictureWizard()
@@ -1226,8 +1188,6 @@ void RunChangePictureWizard()
         }
         Console::PrintOK(L"Reset to default login tile picture.");
     }
-=======
->>>>>>> 29f374cf8f9aeb408fcb963f86d09075ff379ca1
 }
 
 void RunUninstallWizard()
