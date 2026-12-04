@@ -1,5 +1,0 @@
-c:\PROJECTS\TOTPCredentialProvider\TOTPManager\Manager.cpp;c:\PROJECTS\TOTPCredentialProvider\TOTPManager\x64\Release\Manager.obj
-c:\PROJECTS\TOTPCredentialProvider\CredentialProvider\Logger.cpp;c:\PROJECTS\TOTPCredentialProvider\TOTPManager\x64\Release\Logger.obj
-c:\PROJECTS\TOTPCredentialProvider\CredentialProvider\SecretStore.cpp;c:\PROJECTS\TOTPCredentialProvider\TOTPManager\x64\Release\SecretStore.obj
-c:\PROJECTS\TOTPCredentialProvider\CredentialProvider\TOTPEngine.cpp;c:\PROJECTS\TOTPCredentialProvider\TOTPManager\x64\Release\TOTPEngine.obj
-c:\PROJECTS\TOTPCredentialProvider\CredentialProvider\QRCode.cpp;c:\PROJECTS\TOTPCredentialProvider\TOTPManager\x64\Release\QRCode.obj
