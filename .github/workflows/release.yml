@@ -1,0 +1,192 @@
+name: Build and Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release tag (e.g. v1.0.0) to publish a GitHub Release. Leave blank to build artifacts only.'
+        required: false
+        default: ''
+        type: string
+      prerelease:
+        description: 'Mark as pre-release'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Clean checked-in build intermediates
+        run: |
+          $paths = @(
+            'x64',
+            'CredentialProvider\x64',
+            'CredentialProviderFilter\x64',
+            'Setup\x64',
+            'TOTPManager\x64',
+            'Setup\TOTPCredentialProvider.dll',
+            'Setup\TOTPCredentialProviderFilter.dll'
+          )
+          foreach ($p in $paths) {
+            if (Test-Path $p) {
+              Remove-Item -Recurse -Force $p
+            }
+          }
+
+      - name: Detect Visual Studio MSBuild & PlatformToolset and Rebuild (Release | x64)
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path $vswhere)) {
+            throw "vswhere.exe not found at $vswhere"
+          }
+
+          $vsInstall = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -property installationPath
+          if (-not $vsInstall) {
+            throw "Visual Studio with MSBuild not found"
+          }
+
+          $msbuild = Join-Path $vsInstall "MSBuild\Current\Bin\MSBuild.exe"
+          if (-not (Test-Path $msbuild)) {
+            throw "MSBuild.exe not found at $msbuild"
+          }
+
+          $toolsetsDir = Join-Path $vsInstall "MSBuild\Microsoft\VC"
+          $toolset = Get-ChildItem -Path $toolsetsDir -Directory -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $_.Parent.Name -eq 'PlatformToolsets' -and $_.Name -match '^v14\d+$' } |
+            Select-Object -ExpandProperty Name -Unique |
+            Sort-Object -Descending |
+            Select-Object -First 1
+
+          if (-not $toolset) {
+            throw "No v14x PlatformToolset found under $toolsetsDir"
+          }
+
+          Write-Host "Using VS: $vsInstall"
+          Write-Host "Using MSBuild: $msbuild"
+          Write-Host "Using PlatformToolset: $toolset"
+
+          & $msbuild TOTPCredentialProvider.sln /t:Rebuild /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=$toolset /m /v:minimal
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
+          $expected = @(
+            'x64\Release\TOTPManager.exe',
+            'x64\Release\TOTPSetup.exe',
+            'x64\Release\TOTPCredentialProvider.dll',
+            'x64\Release\TOTPCredentialProviderFilter.dll'
+          )
+          foreach ($file in $expected) {
+            if (-not (Test-Path $file)) {
+              throw "Expected build output missing: $file"
+            }
+          }
+
+      - name: Package Release Assets & SHA-256 Checksums
+        run: |
+          if (Test-Path 'dist') {
+            Remove-Item -Recurse -Force 'dist'
+          }
+          New-Item -ItemType Directory -Path 'dist' | Out-Null
+
+          $binaries = @(
+            'x64\Release\TOTPManager.exe',
+            'x64\Release\TOTPSetup.exe',
+            'x64\Release\TOTPCredentialProvider.dll',
+            'x64\Release\TOTPCredentialProviderFilter.dll'
+          )
+          foreach ($bin in $binaries) {
+            Copy-Item -Path $bin -Destination 'dist\' -Force
+          }
+
+          $zipStage = 'dist\_zip_stage'
+          New-Item -ItemType Directory -Path $zipStage | Out-Null
+          foreach ($bin in $binaries) {
+            Copy-Item -Path $bin -Destination $zipStage -Force
+          }
+          New-Item -ItemType Directory -Path "$zipStage\Installer" | Out-Null
+          Copy-Item -Path 'Installer\register.reg' -Destination "$zipStage\Installer\" -Force
+          Copy-Item -Path 'Installer\unregister.reg' -Destination "$zipStage\Installer\" -Force
+          Copy-Item -Path 'README.md' -Destination $zipStage -Force
+
+          Compress-Archive -Path "$zipStage\*" -DestinationPath 'dist\TOTPCredentialProvider-x64.zip' -Force
+          Remove-Item -Recurse -Force $zipStage
+
+          $files = Get-ChildItem -Path 'dist' -File | Sort-Object Name
+          $lines = foreach ($f in $files) {
+            $hash = (Get-FileHash -Path $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($f.Name)"
+          }
+          $lines | Set-Content -Path 'dist\SHA256SUMS.txt' -Encoding UTF8
+
+          Get-ChildItem -Path 'dist' -File | Select-Object Name, Length | Format-Table -AutoSize
+
+      - name: Upload Workflow Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TOTPCredentialProvider-x64
+          path: dist/*
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tag_name != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:GITHUB_REF -like 'refs/tags/v*') {
+            $tag = $env:GITHUB_REF_NAME
+          } else {
+            $tag = "${{ inputs.tag_name }}".Trim()
+          }
+
+          if ([string]::IsNullOrWhiteSpace($tag)) {
+            throw "Release tag is empty."
+          }
+
+          $assets = (Get-ChildItem -Path 'dist' -File).FullName
+
+          $ErrorActionPreference = 'Continue'
+          gh release view $tag *> $null
+          $exists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = 'Stop'
+
+          if ($exists) {
+            Write-Host "Release $tag already exists; uploading assets with --clobber..."
+            gh release upload $tag @assets --clobber
+          } else {
+            Write-Host "Creating GitHub Release $tag..."
+            $cmdArgs = @(
+              'release', 'create', $tag
+            ) + $assets + @(
+              '--title', "TOTP Credential Provider $tag",
+              '--target', $env:GITHUB_SHA,
+              '--generate-notes'
+            )
+            if ('${{ inputs.prerelease }}' -eq 'true') {
+              $cmdArgs += '--prerelease'
+            }
+            & gh @cmdArgs
+          }
+
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }

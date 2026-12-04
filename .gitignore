@@ -1,0 +1,31 @@
+# Build output directories
+x64/
+Win32/
+Debug/
+Release/
+dist/
+.vs/
+
+# Visual Studio / MSBuild intermediates
+*.obj
+*.iobj
+*.ipdb
+*.pdb
+*.tlog
+*.log
+*.res
+*.lib
+*.exp
+*.recipe
+*.lastbuildstate
+*.user
+*.suo
+*.sdf
+*.opensdf
+*.VC.db
+*.VC.opendb
+*.FileListAbsolute.txt
+
+# Pre-build embedded DLL copies
+Setup/TOTPCredentialProvider.dll
+Setup/TOTPCredentialProviderFilter.dll
