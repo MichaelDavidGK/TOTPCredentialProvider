@@ -104,10 +104,12 @@ jobs:
 
       - name: Package Release Assets & SHA-256 Checksums
         run: |
-          if (Test-Path 'dist') {
-            Remove-Item -Recurse -Force 'dist'
+          foreach ($dir in @('artifact', 'dist')) {
+            if (Test-Path $dir) {
+              Remove-Item -Recurse -Force $dir
+            }
+            New-Item -ItemType Directory -Path $dir | Out-Null
           }
-          New-Item -ItemType Directory -Path 'dist' | Out-Null
 
           $binaries = @(
             'x64\Release\TOTPManager.exe',
@@ -115,37 +117,42 @@ jobs:
             'x64\Release\TOTPCredentialProvider.dll',
             'x64\Release\TOTPCredentialProviderFilter.dll'
           )
+
+          # Populate clean artifact/ folder (no nested zip) for actions/upload-artifact
           foreach ($bin in $binaries) {
+            Copy-Item -Path $bin -Destination 'artifact\' -Force
             Copy-Item -Path $bin -Destination 'dist\' -Force
           }
+          New-Item -ItemType Directory -Path 'artifact\Installer' | Out-Null
+          Copy-Item -Path 'Installer\register.reg' -Destination 'artifact\Installer\' -Force
+          Copy-Item -Path 'Installer\unregister.reg' -Destination 'artifact\Installer\' -Force
+          Copy-Item -Path 'README.md' -Destination 'artifact\' -Force
 
-          $zipStage = 'dist\_zip_stage'
-          New-Item -ItemType Directory -Path $zipStage | Out-Null
-          foreach ($bin in $binaries) {
-            Copy-Item -Path $bin -Destination $zipStage -Force
-          }
-          New-Item -ItemType Directory -Path "$zipStage\Installer" | Out-Null
-          Copy-Item -Path 'Installer\register.reg' -Destination "$zipStage\Installer\" -Force
-          Copy-Item -Path 'Installer\unregister.reg' -Destination "$zipStage\Installer\" -Force
-          Copy-Item -Path 'README.md' -Destination $zipStage -Force
-
-          Compress-Archive -Path "$zipStage\*" -DestinationPath 'dist\TOTPCredentialProvider-x64.zip' -Force
-          Remove-Item -Recurse -Force $zipStage
-
-          $files = Get-ChildItem -Path 'dist' -File | Sort-Object Name
-          $lines = foreach ($f in $files) {
+          # SHA256SUMS.txt for the binaries (included in both artifact/ and dist/)
+          $binHashes = foreach ($f in (Get-ChildItem -Path 'dist' -File | Sort-Object Name)) {
             $hash = (Get-FileHash -Path $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             "$hash  $($f.Name)"
           }
-          $lines | Set-Content -Path 'dist\SHA256SUMS.txt' -Encoding UTF8
+          $binHashes | Set-Content -Path 'artifact\SHA256SUMS.txt' -Encoding UTF8
 
+          # Build single ZIP bundle for GitHub Release from clean artifact/ contents
+          Compress-Archive -Path 'artifact\*' -DestinationPath 'dist\TOTPCredentialProvider-x64.zip' -Force
+
+          # Full SHA256SUMS.txt for GitHub Release (binaries + zip)
+          $distHashes = foreach ($f in (Get-ChildItem -Path 'dist' -File | Sort-Object Name)) {
+            $hash = (Get-FileHash -Path $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($f.Name)"
+          }
+          $distHashes | Set-Content -Path 'dist\SHA256SUMS.txt' -Encoding UTF8
+
+          Get-ChildItem -Path 'artifact' -Recurse -File | Select-Object FullName, Length | Format-Table -AutoSize
           Get-ChildItem -Path 'dist' -File | Select-Object Name, Length | Format-Table -AutoSize
 
       - name: Upload Workflow Artifact
         uses: actions/upload-artifact@v4
         with:
           name: TOTPCredentialProvider-x64
-          path: dist/*
+          path: artifact/
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tag_name != '')
